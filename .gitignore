@@ -24,6 +24,9 @@ instance/
 *.sqlite
 *.sqlite3
 *.sqlite-*
+*.json
+*.private.json
+*.jsonl
 
 # Uploaded/private files and temporary output
 uploads/*

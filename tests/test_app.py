@@ -1,34 +1,33 @@
 import io
+import json
 import re
 import sqlite3
+from pathlib import Path
 
 import pytest
 from fastapi.testclient import TestClient
 from PIL import Image
-from sqlalchemy import select
-from sqlalchemy.exc import IntegrityError
 
 from config import Settings
-from database import TOOLS
+from data_store import JsonStore, JsonStoreError, TOOLS
 from main import create_app
-from models import Feedback, Favorite, Tool, UsageLog
 
 
 @pytest.fixture
 def client(tmp_path):
-    database_path = tmp_path / "test.db"
+    data_path = tmp_path / "test.json"
     settings = Settings(
         environment="test",
         secret_key="test-signing-key",
         admin_secret="test-admin-secret",
-        database_url=f"sqlite:///{database_path}",
+        data_path=data_path,
         cors_origins=(),
         allowed_hosts=(),
     )
     app = create_app(settings)
     with TestClient(app) as test_client:
         yield test_client
-    app.state.engine.dispose()
+    app.state.store = None
 
 
 def image_bytes(image_format="PNG", size=(24, 16), color=(100, 120, 140)):
@@ -38,16 +37,18 @@ def image_bytes(image_format="PNG", size=(24, 16), color=(100, 120, 140)):
     return output.getvalue()
 
 
-def test_startup_migrates_and_seeds_database(client):
+def test_startup_initializes_json_store_and_seeds_tools(client):
     assert client.get("/healthz").json()["status"] == "ok"
     tools = client.get("/api/tools").json()["tools"]
     assert len(tools) == 18
     assert {tool["name"] for tool in tools} == {item[1] for item in TOOLS}
-    assert client.app.state.engine.dialect.name == "sqlite"
+    assert client.app.state.store.path.suffix == ".json"
+    assert json.loads(client.app.state.store.path.read_text())["version"] == 1
 
 
-def test_migration_preserves_existing_database_rows(tmp_path):
-    db_path = tmp_path / "preexisting.db"
+def test_existing_sqlite_data_is_imported_without_modifying_source(tmp_path):
+    db_path = tmp_path / "tinytools.db"
+    json_path = tmp_path / "tinytools.json"
     connection = sqlite3.connect(db_path)
     connection.executescript(
         """
@@ -77,7 +78,7 @@ def test_migration_preserves_existing_database_rows(tmp_path):
         environment="test",
         secret_key="test-signing-key",
         admin_secret="",
-        database_url=f"sqlite:///{db_path}",
+        data_path=json_path,
         cors_origins=(),
         allowed_hosts=(),
     )
@@ -87,11 +88,43 @@ def test_migration_preserves_existing_database_rows(tmp_path):
         word_counter = next(tool for tool in tools if tool["name"] == "Word Counter")
         assert word_counter["id"] == 1
         assert word_counter["description"] == "Original record"
-        with app.state.session_factory() as session:
-            assert session.scalar(select(UsageLog.tool_name)) == "Word Counter"
-            assert session.scalar(select(Feedback.message)) == "Keep this"
+        imported = app.state.store.snapshot()
+        assert imported["usage_logs"][0]["tool_name"] == "Word Counter"
+        assert imported["feedback"][0]["message"] == "Keep this"
         assert len(tools) == 18
-    app.state.engine.dispose()
+    assert db_path.is_file()
+    source = sqlite3.connect(f"file:{db_path}?mode=ro", uri=True)
+    assert source.execute("SELECT COUNT(*) FROM tools").fetchone()[0] == 1
+    assert source.execute("SELECT COUNT(*) FROM usage_logs").fetchone()[0] == 1
+    source.close()
+    assert json.loads(json_path.read_text())["feedback"][0]["message"] == "Keep this"
+
+
+def test_json_store_persists_crud_and_rejects_corrupted_data(tmp_path):
+    data_path = tmp_path / "store.json"
+    store = JsonStore(data_path)
+    tool = store.get_tool_by_name("Word Counter")
+    assert tool is not None
+    assert store.add_favorite("12345678-1234-5678-1234-567812345678", tool["id"])
+    assert store.add_favorite("12345678-1234-5678-1234-567812345678", tool["id"])
+    assert store.log_usage("Word Counter")
+    store.add_feedback("Saved feedback", 5)
+
+    reopened = JsonStore(data_path)
+    snapshot = reopened.snapshot()
+    assert len(snapshot["favorites"]) == 1
+    assert len(snapshot["usage_logs"]) == 1
+    assert snapshot["feedback"][0]["message"] == "Saved feedback"
+    assert data_path.stat().st_mode & 0o777 == 0o600
+
+    snapshot["tools"] = [row for row in snapshot["tools"] if row["name"] != "Task Planner"]
+    data_path.write_text(json.dumps(snapshot), encoding="utf-8")
+    reseeded = JsonStore(data_path)
+    assert len(reseeded.list_tools()) == 18
+
+    data_path.write_text("{invalid json", encoding="utf-8")
+    with pytest.raises(JsonStoreError, match="Unable to read JSON data file"):
+        JsonStore(data_path)
 
 
 @pytest.mark.parametrize("path", ["/", "/tools", "/about", "/contact"])
@@ -184,12 +217,9 @@ def test_usage_feedback_and_admin_statistics(client):
     ).status_code == 303
     assert client.get("/admin/dashboard", follow_redirects=False).status_code == 303
 
-    with client.app.state.session_factory() as session:
-        assert session.scalar(select(Feedback.message).where(Feedback.message == "Nice tools"))
-        session.add(Feedback(message="Invalid rating", rating=6, created_at="2025-01-01T00:00:00Z"))
-        with pytest.raises(IntegrityError):
-            session.commit()
-        session.rollback()
+    feedback = client.app.state.store.snapshot()["feedback"]
+    assert any(item["message"] == "Nice tools" for item in feedback)
+    assert all(1 <= item["rating"] <= 5 for item in feedback)
 
 
 def test_admin_is_disabled_without_secret(tmp_path):
@@ -197,14 +227,14 @@ def test_admin_is_disabled_without_secret(tmp_path):
         environment="test",
         secret_key="test-secret",
         admin_secret="",
-        database_url=f"sqlite:///{tmp_path / 'no-admin.db'}",
+        data_path=tmp_path / "no-admin.json",
         cors_origins=(),
         allowed_hosts=(),
     ))
     with TestClient(app) as client:
         assert client.get("/admin").status_code == 404
         assert client.get("/api/statistics").status_code == 404
-    app.state.engine.dispose()
+    app.state.store = None
 
 
 def test_admin_mutations_require_csrf(client):
@@ -308,7 +338,7 @@ def test_cors_allows_only_configured_origins(tmp_path):
         environment="test",
         secret_key="test-signing-key",
         admin_secret="",
-        database_url=f"sqlite:///{tmp_path / 'cors.db'}",
+        data_path=tmp_path / "cors.json",
         cors_origins=("https://allowed.example",),
         allowed_hosts=(),
     ))
@@ -317,43 +347,46 @@ def test_cors_allows_only_configured_origins(tmp_path):
         denied = client.get("/api/tools", headers={"Origin": "https://other.example"})
         assert allowed.headers["access-control-allow-origin"] == "https://allowed.example"
         assert denied.headers.get("access-control-allow-origin") is None
-    app.state.engine.dispose()
+    app.state.store = None
 
 
-def test_environment_settings_require_production_secrets_and_sqlite(tmp_path):
+def test_environment_settings_require_production_secrets_and_json_path(tmp_path):
     with pytest.raises(RuntimeError, match="SECRET_KEY"):
         Settings.from_env({
             "APP_ENV": "production",
             "SECRET_KEY": "",
-            "DATABASE_PATH": str(tmp_path / "production.db"),
+            "JSON_DATA_PATH": str(tmp_path / "production.json"),
         })
-    with pytest.raises(RuntimeError, match="DATABASE_PATH"):
+    with pytest.raises(RuntimeError, match="JSON_DATA_PATH"):
         Settings.from_env({
             "APP_ENV": "production",
             "SECRET_KEY": "s" * 40,
-            "DATABASE_URL": "",
-            "DATABASE_PATH": "",
+            "JSON_DATA_PATH": "",
         })
     with pytest.raises(RuntimeError, match="absolute path"):
         Settings.from_env({
             "APP_ENV": "production",
             "SECRET_KEY": "s" * 40,
-            "DATABASE_PATH": "relative.db",
+            "JSON_DATA_PATH": "relative.json",
         })
     with pytest.raises(RuntimeError, match="ALLOWED_HOSTS"):
         Settings.from_env({
             "APP_ENV": "production",
             "SECRET_KEY": "s" * 40,
-            "DATABASE_PATH": str(tmp_path / "production.db"),
+            "JSON_DATA_PATH": str(tmp_path / "production.json"),
         })
     with pytest.raises(RuntimeError, match="wildcards"):
         Settings.from_env({
             "APP_ENV": "test",
-            "DATABASE_URL": "sqlite:///test.db",
             "CORS_ORIGINS": "*",
         })
-    with pytest.raises(RuntimeError, match="SQLite"):
+    with pytest.raises(RuntimeError, match="static directory"):
         Settings.from_env({
             "APP_ENV": "test",
-            "DATABASE_URL": "postgresql://not-supported",
+            "JSON_DATA_PATH": str(Path(__file__).resolve().parents[1] / "static" / "data.json"),
+        })
+    with pytest.raises(RuntimeError, match=r"\.json file"):
+        Settings.from_env({
+            "APP_ENV": "test",
+            "JSON_DATA_PATH": str(tmp_path / "not-json.db"),
         })

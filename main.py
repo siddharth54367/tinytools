@@ -4,29 +4,20 @@ import logging
 import re
 import secrets
 from contextlib import asynccontextmanager
-from pathlib import Path
 
-from alembic import command
-from alembic.config import Config as AlembicConfig
-from alembic.script import ScriptDirectory
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import HTMLResponse, JSONResponse, RedirectResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 from PIL import Image, ImageOps, UnidentifiedImageError
-from sqlalchemy import func, inspect, select, text
-from sqlalchemy.dialects.sqlite import insert as sqlite_insert
-from sqlalchemy.exc import IntegrityError, SQLAlchemyError
-from sqlalchemy.orm import Session
 from starlette.exceptions import HTTPException as StarletteHTTPException
 from starlette.middleware.cors import CORSMiddleware
 from starlette.middleware.sessions import SessionMiddleware
 from starlette.middleware.trustedhost import TrustedHostMiddleware
 
 from config import PROJECT_ROOT, Settings
-from database import create_engine_for_url, create_session_factory, utc_now
-from models import Feedback, Favorite, Tool, UsageLog
+from data_store import JsonStore, JsonStoreError
 from schemas import FavoriteCreate, FeedbackCreate, ToolUpdate, UsageCreate
 
 
@@ -77,58 +68,18 @@ class RequestSizeLimitMiddleware:
             await _json_error("The request exceeds the 10 MB limit.", 413)(scope, receive, send)
 
 
-def _migration_config(database_url: str) -> AlembicConfig:
-    config = AlembicConfig(str(PROJECT_ROOT / "alembic.ini"))
-    config.attributes["database_url"] = database_url
-    return config
-
-
-def _run_migrations(database_url: str) -> None:
-    command.upgrade(_migration_config(database_url), "head")
-
-
-def _tool_dict(tool: Tool) -> dict:
-    return {
-        "id": tool.id,
-        "name": tool.name,
-        "description": tool.description,
-        "category": tool.category,
-        "icon": tool.icon,
-        "route": tool.route,
-    }
-
-
 def _json_error(message: str, status_code: int) -> JSONResponse:
     return JSONResponse({"error": message}, status_code=status_code)
 
 
 def create_app(settings: Settings | None = None) -> FastAPI:
     settings = settings or Settings.from_env()
-    engine = create_engine_for_url(settings.database_url)
-    session_factory = create_session_factory(engine)
 
     @asynccontextmanager
     async def lifespan(_app: FastAPI):
-        Path(settings.database_url.removeprefix("sqlite:///")).parent.mkdir(parents=True, exist_ok=True)
-        if settings.environment != "production":
-            _run_migrations(settings.database_url)
-        else:
-            with engine.connect() as connection:
-                connection.execute(text("SELECT 1"))
-                if not inspect(connection).has_table("alembic_version"):
-                    raise RuntimeError("Run `alembic upgrade head` before starting the production server.")
-                revision = connection.execute(
-                    text("SELECT version_num FROM alembic_version LIMIT 1")
-                ).scalar_one_or_none()
-                if revision is None:
-                    raise RuntimeError("Database migrations are incomplete; run `alembic upgrade head`.")
-                current_head = ScriptDirectory.from_config(
-                    _migration_config(settings.database_url)
-                ).get_current_head()
-                if revision != current_head:
-                    raise RuntimeError("Database schema is outdated; run `alembic upgrade head`.")
+        _app.state.store = JsonStore(settings.data_path)
         yield
-        engine.dispose()
+        _app.state.store = None
 
     app = FastAPI(
         title="TinyTools Pro API",
@@ -140,8 +91,7 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         openapi_url="/openapi.json",
     )
     app.state.settings = settings
-    app.state.engine = engine
-    app.state.session_factory = session_factory
+    app.state.store = None
     app.add_middleware(RequestSizeLimitMiddleware, max_bytes=settings.max_request_bytes)
     app.add_middleware(
         SessionMiddleware,
@@ -176,12 +126,11 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         context_processors=[template_context],
     )
 
-    def get_db():
-        db = session_factory()
-        try:
-            yield db
-        finally:
-            db.close()
+    def get_store(request: Request) -> JsonStore:
+        store = request.app.state.store
+        if store is None:
+            raise HTTPException(status_code=503, detail="Data store is not ready.")
+        return store
 
     def require_admin(
         request: Request,
@@ -232,10 +181,10 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             return _json_error(detail, exc.status_code)
         return Response(detail, status_code=exc.status_code, media_type="text/plain")
 
-    @app.exception_handler(SQLAlchemyError)
-    async def database_error_handler(request: Request, exc: SQLAlchemyError):
-        logger.error("Database operation failed: %s", type(exc).__name__)
-        message = "A database error occurred. Please try again."
+    @app.exception_handler(JsonStoreError)
+    async def data_store_error_handler(request: Request, exc: JsonStoreError):
+        logger.error("JSON data operation failed: %s", exc)
+        message = "Stored data is temporarily unavailable. Please try again."
         return _json_error(message, 500) if request.url.path.startswith("/api/") else Response(message, status_code=500)
 
     @app.exception_handler(RequestValidationError)
@@ -261,29 +210,30 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/healthz", name="health_check")
     async def health_check():
         try:
-            with engine.connect() as connection:
-                connection.execute(text("SELECT 1"))
-                version = connection.execute(text("SELECT version_num FROM alembic_version")).scalar_one()
-        except SQLAlchemyError:
-            logger.exception("Health check database query failed")
+            store = app.state.store
+            if store is None:
+                raise JsonStoreError("JSON store has not initialized.")
+            store.health_check()
+        except JsonStoreError:
+            logger.exception("Health check JSON store read failed")
             return JSONResponse({"status": "unhealthy"}, status_code=503)
-        return {"status": "ok", "schema_version": version}
+        return {"status": "ok", "schema_version": "json-v1"}
 
     @app.get("/tools", name="tools_page", response_class=HTMLResponse)
     async def tools_page(request: Request):
         return templates.TemplateResponse(request=request, name="tools.html")
 
     @app.get("/tools/{slug}", name="tool_detail", response_class=HTMLResponse)
-    async def tool_detail(request: Request, slug: str, db: Session = Depends(get_db)):
+    async def tool_detail(request: Request, slug: str, store: JsonStore = Depends(get_store)):
         if not SLUG_PATTERN.fullmatch(slug):
             raise HTTPException(status_code=404, detail="Page not found.")
-        tool = db.scalar(select(Tool).where(Tool.route == f"/tools/{slug}"))
+        tool = store.get_tool_by_route(f"/tools/{slug}")
         if tool is None:
             raise HTTPException(status_code=404, detail="Page not found.")
         return templates.TemplateResponse(
             request=request,
             name="tool_detail.html",
-            context={"tool": _tool_dict(tool)},
+            context={"tool": tool},
         )
 
     @app.get("/about", name="about", response_class=HTMLResponse)
@@ -295,50 +245,34 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         return templates.TemplateResponse(request=request, name="contact.html")
 
     @app.post("/contact", name="contact_submit")
-    async def contact_submit(payload: FeedbackCreate, db: Session = Depends(get_db)):
-        db.add(Feedback(message=payload.message, rating=payload.rating, created_at=utc_now()))
-        db.commit()
+    async def contact_submit(payload: FeedbackCreate, store: JsonStore = Depends(get_store)):
+        store.add_feedback(payload.message, payload.rating)
         return JSONResponse({"message": "Thanks for your feedback."}, status_code=201)
 
     @app.get("/api/tools")
-    async def api_tools(category: str = Query(default="", max_length=60), db: Session = Depends(get_db)):
-        query = select(Tool)
-        if category.strip():
-            query = query.where(Tool.category == category.strip()).order_by(Tool.name)
-        else:
-            query = query.order_by(Tool.category, Tool.name)
-        return {"tools": [_tool_dict(tool) for tool in db.scalars(query).all()]}
+    async def api_tools(
+        category: str = Query(default="", max_length=60),
+        store: JsonStore = Depends(get_store),
+    ):
+        return {"tools": store.list_tools(category.strip())}
 
     @app.get("/api/tools/search")
     async def search_tools(
         q: str = Query(default="", max_length=100),
         category: str = Query(default="", max_length=60),
-        db: Session = Depends(get_db),
+        store: JsonStore = Depends(get_store),
     ):
-        query = select(Tool)
-        if q.strip():
-            pattern = f"%{q.strip()}%"
-            query = query.where(
-                Tool.name.ilike(pattern)
-                | Tool.description.ilike(pattern)
-                | Tool.category.ilike(pattern)
-            )
-        if category.strip():
-            query = query.where(Tool.category == category.strip())
-        query = query.order_by(Tool.name).limit(100)
-        return {"tools": [_tool_dict(tool) for tool in db.scalars(query).all()]}
+        return {"tools": store.search_tools(q.strip(), category.strip())}
 
     @app.get("/api/tools/categories")
-    async def api_categories(db: Session = Depends(get_db)):
-        rows = db.execute(
-            select(Tool.category, func.count(Tool.id).label("tool_count"))
-            .group_by(Tool.category)
-            .order_by(Tool.category)
-        ).all()
-        return {"categories": [{"category": row.category, "tool_count": row.tool_count} for row in rows]}
+    async def api_categories(store: JsonStore = Depends(get_store)):
+        return {"categories": store.categories()}
 
     @app.get("/api/favorites")
-    async def get_favorites(browser_user_id: str = Query(), db: Session = Depends(get_db)):
+    async def get_favorites(
+        browser_user_id: str = Query(),
+        store: JsonStore = Depends(get_store),
+    ):
         from uuid import UUID
 
         if len(browser_user_id) != 36:
@@ -349,72 +283,40 @@ def create_app(settings: Settings | None = None) -> FastAPI:
             raise HTTPException(status_code=400, detail="A valid browser_user_id is required.")
         if browser_id != browser_user_id.lower():
             raise HTTPException(status_code=400, detail="A valid browser_user_id is required.")
-        rows = db.scalars(
-            select(Tool)
-            .join(Favorite, Favorite.tool_id == Tool.id)
-            .where(Favorite.browser_user_id == browser_id)
-            .order_by(Favorite.created_at.desc())
-        ).all()
-        return {"favorites": [_tool_dict(tool) for tool in rows]}
+        return {"favorites": store.favorites_for(browser_id)}
 
     @app.post("/api/favorites", status_code=201)
-    async def add_favorite(payload: FavoriteCreate, db: Session = Depends(get_db)):
-        tool = db.get(Tool, payload.tool_id)
-        if tool is None:
+    async def add_favorite(
+        payload: FavoriteCreate,
+        store: JsonStore = Depends(get_store),
+    ):
+        if store.get_tool_by_id(payload.tool_id) is None:
             raise HTTPException(status_code=404, detail="Tool not found.")
-        db.execute(
-            sqlite_insert(Favorite)
-            .values(
-                browser_user_id=str(payload.browser_user_id),
-                tool_id=payload.tool_id,
-                created_at=utc_now(),
-            )
-            .on_conflict_do_nothing(index_elements=["browser_user_id", "tool_id"])
-        )
-        db.commit()
+        store.add_favorite(str(payload.browser_user_id), payload.tool_id)
         return {"message": "Favorite saved."}
 
     @app.delete("/api/favorites")
-    async def remove_favorite(payload: FavoriteCreate, db: Session = Depends(get_db)):
-        favorite = db.scalar(
-            select(Favorite).where(
-                Favorite.browser_user_id == str(payload.browser_user_id),
-                Favorite.tool_id == payload.tool_id,
-            )
-        )
-        if favorite is not None:
-            db.delete(favorite)
-            db.commit()
+    async def remove_favorite(
+        payload: FavoriteCreate,
+        store: JsonStore = Depends(get_store),
+    ):
+        store.remove_favorite(str(payload.browser_user_id), payload.tool_id)
         return {"message": "Favorite removed."}
 
     @app.post("/api/usage")
-    async def log_usage(payload: UsageCreate, db: Session = Depends(get_db)):
-        tool = db.scalar(select(Tool).where(Tool.name == payload.tool_name))
-        if tool is None:
+    async def log_usage(payload: UsageCreate, store: JsonStore = Depends(get_store)):
+        if not store.log_usage(payload.tool_name):
             raise HTTPException(status_code=404, detail="Tool not found.")
-        db.add(UsageLog(tool_name=tool.name, used_at=utc_now()))
-        db.commit()
         return {"message": "Usage recorded."}
 
     @app.get("/api/statistics")
-    async def statistics(request: Request, db: Session = Depends(get_db)):
+    async def statistics(request: Request, store: JsonStore = Depends(get_store)):
         require_admin(request, unauthenticated_status=404)
-        total = db.scalar(select(func.count(UsageLog.id))) or 0
-        popular = db.execute(
-            select(UsageLog.tool_name, func.count(UsageLog.id).label("uses"))
-            .group_by(UsageLog.tool_name)
-            .order_by(func.count(UsageLog.id).desc(), UsageLog.tool_name)
-            .limit(5)
-        ).all()
-        return {
-            "total_usage": total,
-            "popular_tools": [{"tool_name": row.tool_name, "uses": row.uses} for row in popular],
-        }
+        return store.statistics()
 
     @app.post("/api/feedback", status_code=201)
-    async def feedback(payload: FeedbackCreate, db: Session = Depends(get_db)):
-        db.add(Feedback(message=payload.message, rating=payload.rating, created_at=utc_now()))
-        db.commit()
+    async def feedback(payload: FeedbackCreate, store: JsonStore = Depends(get_store)):
+        store.add_feedback(payload.message, payload.rating)
         return {"message": "Thanks for your feedback."}
 
     async def read_image(upload: UploadFile | None):
@@ -549,27 +451,16 @@ def create_app(settings: Settings | None = None) -> FastAPI:
         )
 
     @app.get("/admin/dashboard", name="admin_dashboard", response_class=HTMLResponse)
-    async def admin_dashboard(request: Request, db: Session = Depends(get_db)):
+    async def admin_dashboard(request: Request, store: JsonStore = Depends(get_store)):
         if not require_admin(request, json_request=False):
             return RedirectResponse(request.url_for("admin_login"), status_code=303)
-        total = db.scalar(select(func.count(UsageLog.id))) or 0
-        popular_rows = db.execute(
-            select(UsageLog.tool_name, func.count(UsageLog.id).label("uses"))
-            .group_by(UsageLog.tool_name)
-            .order_by(func.count(UsageLog.id).desc(), UsageLog.tool_name)
-            .limit(10)
-        ).all()
-        recent_feedback = db.scalars(select(Feedback).order_by(Feedback.id.desc()).limit(10)).all()
-        tools = db.scalars(select(Tool).order_by(Tool.category, Tool.name)).all()
+        dashboard_data = store.admin_dashboard_data()
         return templates.TemplateResponse(
             request=request,
             name="admin.html",
             context={
                 "is_admin": True,
-                "total_usage": total,
-                "popular": [{"tool_name": row.tool_name, "uses": row.uses} for row in popular_rows],
-                "recent_feedback": recent_feedback,
-                "tools": [_tool_dict(tool) for tool in tools],
+                **dashboard_data,
             },
         )
 
@@ -577,22 +468,17 @@ def create_app(settings: Settings | None = None) -> FastAPI:
     async def update_tool(
         request: Request,
         payload: ToolUpdate,
-        db: Session = Depends(get_db),
+        store: JsonStore = Depends(get_store),
     ):
         require_admin(request)
         supplied = request.headers.get("X-CSRF-Token", "")
         expected = request.session.get("csrf_token", "")
         if not expected or not hmac.compare_digest(supplied, expected):
             raise HTTPException(status_code=400, detail="Your session token is missing or expired. Refresh and try again.")
-        tool = db.get(Tool, payload.id)
-        if tool is None:
+        result = store.update_tool(payload.id, payload.name, payload.description)
+        if result == "missing":
             raise HTTPException(status_code=404, detail="Tool not found.")
-        tool.name = payload.name
-        tool.description = payload.description
-        try:
-            db.commit()
-        except IntegrityError:
-            db.rollback()
+        if result == "duplicate":
             raise HTTPException(status_code=409, detail="A tool already uses that name.")
         return {"message": "Tool updated."}
 

@@ -16,7 +16,7 @@ class Settings:
     environment: str
     secret_key: str
     admin_secret: str
-    database_url: str
+    data_path: Path
     cors_origins: tuple[str, ...]
     allowed_hosts: tuple[str, ...]
     max_upload_bytes: int = 10 * 1024 * 1024
@@ -27,6 +27,7 @@ class Settings:
         values = dict(os.environ)
         if overrides:
             values.update(overrides)
+
         environment = values.get("APP_ENV", "development").strip().lower()
         if environment not in {"development", "production", "test"}:
             raise RuntimeError("APP_ENV must be development, production, or test.")
@@ -45,29 +46,24 @@ class Settings:
         if admin_secret and len(admin_secret) < 32 and environment != "test":
             raise RuntimeError("Set ADMIN_SECRET to at least 32 characters or leave it unset.")
 
-        database_url = values.get("DATABASE_URL", "").strip()
-        database_path = values.get("DATABASE_PATH", "").strip()
-        if not database_url:
-            if database_path:
-                path = Path(database_path)
-                if environment == "production" and not path.is_absolute():
-                    raise RuntimeError("DATABASE_PATH must be an absolute path on persistent storage.")
-                if not path.is_absolute():
-                    path = PROJECT_ROOT / path
-                database_url = f"sqlite:///{path.as_posix()}"
-            else:
-                if environment == "production":
-                    raise RuntimeError(
-                        "Set DATABASE_PATH to a SQLite file on your host's persistent disk."
-                    )
-                database_url = f"sqlite:///{(PROJECT_ROOT / 'instance' / 'tinytools.db').as_posix()}"
+        data_path_value = values.get("JSON_DATA_PATH", "").strip()
+        if not data_path_value:
+            if environment == "production":
+                raise RuntimeError("Set JSON_DATA_PATH to a file on persistent storage in production.")
+            data_path = PROJECT_ROOT / "instance" / "tinytools.json"
+        else:
+            data_path = Path(data_path_value).expanduser()
+            if environment == "production" and not data_path.is_absolute():
+                raise RuntimeError("JSON_DATA_PATH must be an absolute path on persistent storage.")
+            if not data_path.is_absolute():
+                data_path = PROJECT_ROOT / data_path
+        data_path = data_path.resolve()
+        if data_path.suffix.lower() != ".json":
+            raise RuntimeError("JSON_DATA_PATH must point to a .json file.")
 
-        if not database_url.startswith("sqlite:///"):
-            raise RuntimeError("This application currently supports SQLite database URLs only.")
-        if environment == "production":
-            sqlite_path = database_url.removeprefix("sqlite:///")
-            if not sqlite_path.startswith("/") or sqlite_path == ":memory:":
-                raise RuntimeError("Production SQLite must use an absolute DATABASE_PATH on persistent storage.")
+        static_path = (PROJECT_ROOT / "static").resolve()
+        if data_path == static_path or static_path in data_path.parents:
+            raise RuntimeError("JSON_DATA_PATH must not be inside the public static directory.")
 
         origins = tuple(
             origin.strip().rstrip("/")
@@ -87,6 +83,7 @@ class Settings:
                 or parsed_origin.password
             ):
                 raise RuntimeError("CORS_ORIGINS must contain exact HTTP(S) origins without paths or wildcards.")
+
         hosts = tuple(
             host.strip()
             for host in values.get("ALLOWED_HOSTS", "").split(",")
@@ -96,11 +93,12 @@ class Settings:
             raise RuntimeError("Set ALLOWED_HOSTS to your production hostname(s).")
         if environment == "production" and "*" in hosts:
             raise RuntimeError("ALLOWED_HOSTS cannot use a wildcard in production.")
+
         return cls(
             environment=environment,
             secret_key=secret_key,
             admin_secret=admin_secret,
-            database_url=database_url,
+            data_path=data_path,
             cors_origins=origins,
             allowed_hosts=hosts,
         )

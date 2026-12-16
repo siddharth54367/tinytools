@@ -1,6 +1,6 @@
 # TINYTOOLS PRO
 
-**Small Tools. Big Solutions.** TinyTools Pro is a free, responsive collection of 18 focused tools built with FastAPI, SQLite/SQLAlchemy, vanilla JavaScript, and Pillow. Alembic manages schema revisions, and Uvicorn serves the production ASGI application. No accounts, paid APIs, or external services are required.
+**Small Tools. Big Solutions.** TinyTools Pro is a free, responsive collection of 18 focused tools built with FastAPI, a local JSON file store, vanilla JavaScript, and Pillow. Uvicorn serves the production ASGI application. No database server, accounts, paid APIs, or external services are required.
 
 ## Requirements
 
@@ -28,7 +28,7 @@ Generate a signing secret:
 
 Put the generated value in the `SECRET_KEY` field in `.env`. To enable the admin dashboard, generate a different value and set `ADMIN_SECRET`. Leave that variable blank to keep admin pages disabled. `.env` is ignored by Git.
 
-Set `APP_ENV=development` in `.env`. On first startup, development mode applies the Alembic migration and initializes/seeds the SQLite database. Start using the virtual environment interpreter (plain `python app.py` may select a system Python that does not have the project dependencies installed):
+Set `APP_ENV=development` in `.env`. On first startup, the app initializes `instance/tinytools.json` and seeds the tool records. If a legacy `instance/tinytools.db` exists and the JSON file does not, its records are imported into JSON; the SQLite file is left unchanged. Start using the virtual environment interpreter (plain `python app.py` may select a system Python that does not have the project dependencies installed):
 
 ```bash
 .venv/bin/python app.py
@@ -41,23 +41,25 @@ The equivalent direct ASGI command is `.venv/bin/uvicorn main:app --reload --hos
 The root `Procfile` runs the ASGI entry point (`asgi:app`) with Uvicorn. A compatible hosting platform should:
 
 1. Install dependencies with `pip install -r requirements.txt`.
-2. Provide a persistent local/block disk and set `DATABASE_PATH` to a file on that mounted disk.
+2. Provide persistent local storage and set `JSON_DATA_PATH` to a `.json` file on that mounted disk.
 3. Configure the environment variables below.
-4. Back up the existing database before migrating, then run `.venv/bin/alembic upgrade head` as a release/deploy step with the production environment variables available.
+4. Do not configure an Alembic/SQLite pre-deploy migration command; this version initializes JSON storage on app startup.
 5. Start the `Procfile` web command, or run `.venv/bin/uvicorn asgi:app --host 0.0.0.0 --port "$PORT" --workers 1 --proxy-headers`.
 6. Terminate HTTPS at a trusted reverse proxy.
 
-The migration baseline creates ORM-managed tables and indexes if missing, adds an Alembic version marker, and seeds missing tool records without replacing existing rows. It deliberately refuses to rebuild a legacy table whose expected columns are absent. Keep a verified backup before the first production migration. Production startup fails if Alembic has not been applied.
+The JSON store imports a neighboring legacy `tinytools.db` once when the configured JSON file does not yet exist; it does not alter or delete that SQLite file. Keep a verified backup before first startup after changing storage formats.
 
-### SQLite persistence is a hosting requirement
+### JSON file persistence is a hosting requirement
 
-SQLite is a local file database. Many app hosts use ephemeral filesystems, where database writes disappear on restart or deployment. Before deploying, confirm that your chosen host offers a persistent disk mounted into the web process. For example, with a persistent volume mounted at `/var/data`, set:
+The app stores records in one JSON file. Ephemeral filesystems lose edits after a restart or redeploy. Use a persistent disk and keep a single app instance with one worker: JSON file updates are atomic and synchronized within that process, but are not a multi-process or multi-instance database. Do not mount the same JSON file into multiple workers or instances. If you need horizontal scaling or concurrent multi-process writes, use a database instead of a shared JSON file.
+
+For example, with persistent storage mounted at `/var/data`, set:
 
 ```text
-DATABASE_PATH=/var/data/tinytools.db
+JSON_DATA_PATH=/var/data/tinytools.json
 ```
 
-Keep the app to one host/instance using that disk. SQLite supports concurrent requests on the same host, but database files should not be shared between multiple app instances or placed on a network filesystem. If the chosen host cannot provide durable local disk, do not deploy this SQLite configuration expecting persistent data; select a host with persistent disk storage or plan and test a deliberate database migration separately. This project does not silently substitute another database.
+The JSON file is created with private file permissions and is not served from the public static directory.
 
 ### Production environment variables
 
@@ -65,17 +67,17 @@ Keep the app to one host/instance using that disk. SQLite supports concurrent re
 |---|---:|---|
 | `APP_ENV` | Yes | Set to `production`; requires a persistent secret, secure cookies, and disables debug/reload mode. |
 | `SECRET_KEY` | Yes | Unique random value of at least 32 characters, stable across restarts. |
-| `DATABASE_PATH` | Yes for production | Absolute path to the SQLite file on the persistent disk. `DATABASE_URL=sqlite:////...` is also supported. |
+| `JSON_DATA_PATH` | Yes in production | Absolute path ending in `.json` on persistent storage. |
 | `PORT` | Host-provided | Listening port; Uvicorn binds to `0.0.0.0`. |
 | `ADMIN_SECRET` | Optional | Separate random secret (at least 32 characters) to enable `/admin`. |
 | `CORS_ORIGINS` | Optional | Comma-separated exact browser origins allowed to make cross-origin API calls. Empty disables CORS. |
 | `ALLOWED_HOSTS` | Yes in production | Comma-separated allowed hostnames for Host-header validation, for example `tinytools.example,www.tinytools.example`. |
 
-Use the platform's secret/environment settings, not a committed `.env` file. Do not expose the database path under the static directory. The app sets HTTP-only, SameSite cookies, security headers, Content Security Policy, admin CSRF checks, limited CORS, and generic server error responses. Configure TLS and backups at the hosting layer. Swagger docs and OpenAPI are available at `/docs` and `/openapi.json`.
+Use the platform's secret/environment settings, not a committed `.env` file. Do not expose the JSON data file under the static directory. The app sets HTTP-only, SameSite cookies, security headers, Content Security Policy, admin CSRF checks, limited CORS, and generic server error responses. Configure TLS and backups at the hosting layer. Swagger docs and OpenAPI are available at `/docs` and `/openapi.json`.
 
 ### Health check
 
-Configure the host health check as `GET /healthz`. It returns HTTP 200 with a minimal status and schema version when SQLite is reachable, and HTTP 503 when the database check fails.
+Configure the host health check as `GET /healthz`. It returns HTTP 200 with a minimal status and store version when the JSON file is readable, and HTTP 503 when the data store is unavailable.
 
 ## Tests and checks
 
@@ -85,7 +87,7 @@ node --check static/js/app.js
 node --check static/js/tools.js
 ```
 
-The HTTPX-backed suite covers page rendering and all 18 tool routes, database migration/data preservation, health/readiness, API catalog/search/categories/favorites/usage/feedback/statistics, image info/resizing/compression for JPEG/PNG/WebP, upload restrictions and limits, admin access/CSRF, API docs, and security headers.
+The HTTPX-backed suite covers page rendering and all 18 tool routes, JSON initialization/CRUD/restart persistence, legacy SQLite import without source modification, health/readiness, API catalog/search/categories/favorites/usage/feedback/statistics, image info/resizing/compression for JPEG/PNG/WebP, upload restrictions and limits, admin access/CSRF, API docs, and security headers.
 
 ## Features
 
@@ -105,16 +107,13 @@ tinytools-pro/
 ├── main.py                # FastAPI app, routes, APIs, image processing, admin
 ├── asgi.py                # Production ASGI entry point
 ├── config.py              # Environment-based settings
-├── database.py            # SQLAlchemy engine/session and tool catalog
-├── models.py              # SQLAlchemy ORM models
+├── data_store.py          # Atomic single-process JSON persistence and legacy SQLite import
 ├── schemas.py             # Pydantic request validation models
-├── alembic.ini            # Migration configuration
-├── migrations/            # Versioned, data-preserving schema baseline
 ├── Procfile               # Production Uvicorn command
 ├── requirements.txt       # Pinned dependencies
 ├── templates/             # Jinja HTML pages
 ├── static/                # CSS, JavaScript, icons
-├── instance/              # Local SQLite database (ignored by Git)
+├── instance/              # Local JSON data file (ignored by Git)
 ├── uploads/               # Reserved; uploaded images are not persisted
 └── tests/                 # Pytest + HTTPX suite
 ```
