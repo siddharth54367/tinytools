@@ -11,6 +11,3 @@ dependencies = [
     "python-dotenv==1.2.4",
     "python-multipart==0.0.20",
 ]
-
-[tool.vercel]
-entrypoint = "main:app"

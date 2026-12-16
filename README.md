@@ -90,8 +90,6 @@ The app loads `.env` from the project root for local development; production env
 
 This app currently stores runtime data in a JSON file (SQLite is used only for a read-only legacy import). Ephemeral/serverless instances may discard local files and do not share files between instances. Keep one worker and one instance with a persistent mounted disk for reliable JSON persistence. For horizontal scaling, use a shared database rather than a local JSON file.
 
-Vercel remains supported via the existing `vercel.json` and `pyproject.toml` configuration, but its serverless filesystem is ephemeral; use this deployment only when loss of JSON-backed state is acceptable.
-
 ### Production environment variables
 
 | Variable | Required | Purpose |
@@ -105,32 +103,6 @@ Vercel remains supported via the existing `vercel.json` and `pyproject.toml` con
 | `ALLOWED_HOSTS` | Yes in production | Comma-separated allowed hostnames for Host-header validation, for example `tinytools.example,www.tinytools.example`. |
 
 Use the platform's secret/environment settings, not a committed `.env` file. Do not expose the JSON data file under the static directory. The app sets HTTP-only, SameSite cookies, security headers, Content Security Policy, admin CSRF checks, limited CORS, and generic server error responses. Configure TLS and backups at the hosting layer. Swagger docs and OpenAPI are available at `/docs` and `/openapi.json`.
-
-## Deploying to Vercel
-
-The repository includes Vercel's Python runtime configuration. Vercel loads the FastAPI application from `main:app`, bundles the Jinja templates and static assets, and uses the Python version in `.python-version`. No Node.js runtime, custom build command, or database service is required to deploy the site.
-
-1. Import this GitHub repository into Vercel and keep the project root set to the repository root.
-2. Leave the Build Command and Output Directory at their defaults; Vercel detects FastAPI from `requirements.txt`.
-3. Add these environment variables for **Production** (and Preview if you want preview deployments):
-
-   | Variable | Value |
-   |---|---|
-   | `APP_ENV` | `production` |
-   | `SECRET_KEY` | A new, randomly generated secret with at least 32 characters; keep it stable between deployments. |
-   | `JSON_DATA_PATH` | `/tmp/tinytools.json` |
-   | `ALLOWED_HOSTS` | `*.vercel.app` and any custom hostname, comma-separated (for example `*.vercel.app,tinytools.example`). |
-
-   `ADMIN_SECRET` is optional and enables the admin area when set to a separate random value of at least 32 characters. `CORS_ORIGINS` is unnecessary for the same-origin site and should remain unset unless a separate browser origin needs API access.
-4. Deploy the `main` branch. Vercel supplies the runtime and URL; the `Procfile` is for non-Vercel hosts.
-
-Generate secrets locally with `python -c "import secrets; print(secrets.token_urlsafe(48))"` and paste the output into Vercel's environment settings. Do not commit the values or upload a `.env` file.
-
-### Important: Vercel does not persist this app's JSON data
-
-`/tmp` is writable by the function but is temporary and local to an individual function instance. Vercel can replace instances, and separate instances do not share files. Therefore the site and tools can run, but favorites, usage counts, feedback, and admin edits stored in JSON are **not durable or consistent** on Vercel and may disappear between requests or deployments. The ignored local `instance/tinytools.json` and legacy SQLite file are not uploaded or migrated. This Vercel setup is suitable for a stateless demo; it is **not production-ready for preserving user data** while the project uses a local JSON file. For durable production data, use a host with a persistent disk and one app process, or explicitly migrate storage to a durable service before deploying there.
-
-Vercel Functions also impose request-body limits that can be lower than the app's 10 MB image-upload limit, so large image uploads may be rejected by the platform before the application can process them.
 
 ### Health check
 
