@@ -50,7 +50,7 @@
       const { tools } = await toolsResponse.json();
       const { categories } = await categoriesResponse.json();
       if (popularTarget) {
-        const featuredNames = ["Word Counter", "Image Resizer", "JSON Formatter & Validator", "Pomodoro Timer", "Percentage Calculator", "CSS Gradient Generator"];
+        const featuredNames = ["Word Counter", "Image Resizer", "JSON Formatter & Validator", "Pomodoro Timer", "URL Encoder & Decoder", "Password Generator", "UUID Generator", "Percentage Calculator", "CSS Gradient Generator"];
         const picks = featuredNames.map((name) => tools.find((tool) => tool.name === name)).filter(Boolean);
         popularTarget.innerHTML = (picks.length ? picks : tools.slice(0, 6)).map(card).join("");
       }

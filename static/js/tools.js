@@ -198,6 +198,9 @@
     if (["image-resizer", "image-compressor", "image-info"].includes(slug)) { renderImageTool(); return; }
     if (slug === "json-formatter") { renderJsonTool(); return; }
     if (slug === "base64-encoder" || slug === "base64-decoder") { renderBase64Tool(); return; }
+    if (slug === "url-encoder") { renderUrlCodec(); return; }
+    if (slug === "uuid-generator") { renderUuidGenerator(); return; }
+    if (slug === "password-generator") { renderPasswordGenerator(); return; }
     if (slug === "pomodoro-timer") { renderPomodoro(); return; }
     if (slug === "task-planner") { renderTaskPlanner(); return; }
     if (slug === "percentage-calculator") { renderPercentage(); return; }
@@ -361,6 +364,98 @@
     });
     $("#clearBase64").addEventListener("click", () => { input.value = ""; output.textContent = ""; });
     $("#copyBase64").addEventListener("click", () => copyText(output.textContent));
+  }
+
+  function renderUrlCodec() {
+    panel.innerHTML = `<h2 class="tool-title">URL encoder & decoder</h2><p class="tool-help">Encode or decode a URL component in your browser. This is useful for query parameter values and URL-safe text.</p><label for="urlInput">Text or encoded component</label><textarea id="urlInput" placeholder="Type or paste text..."></textarea><div class="tool-actions"><button class="button button-primary" id="encodeUrl">Encode</button><button class="button button-muted" id="decodeUrl">Decode</button><button class="button button-muted" id="clearUrl">Clear</button><button class="button button-muted" id="copyUrl">Copy result</button></div><div class="result-box" id="urlResult"></div>`;
+    const input = $("#urlInput");
+    const output = $("#urlResult");
+    const run = (operation) => {
+      try {
+        output.textContent = operation === "encode" ? encodeURIComponent(input.value) : decodeURIComponent(input.value);
+        output.className = "result-box notice success";
+      } catch {
+        setNotice(output, "That input contains malformed percent-encoding. Check the % followed by two hexadecimal digits.");
+      }
+    };
+    $("#encodeUrl").addEventListener("click", () => run("encode"));
+    $("#decodeUrl").addEventListener("click", () => run("decode"));
+    $("#clearUrl").addEventListener("click", () => { input.value = ""; output.textContent = ""; input.focus(); });
+    $("#copyUrl").addEventListener("click", () => copyText(output.textContent));
+  }
+
+  function renderUuidGenerator() {
+    panel.innerHTML = `<h2 class="tool-title">UUID v4 generator</h2><p class="tool-help">Generate random identifiers locally with the browser's cryptographically secure random-number generator.</p><label for="uuidCount">How many UUIDs? (1–100)<input id="uuidCount" type="number" min="1" max="100" value="5"></label><div class="tool-actions"><button class="button button-primary" id="generateUuids">Generate UUIDs</button><button class="button button-muted" id="copyUuids">Copy all</button><button class="button button-muted" id="clearUuids">Clear</button></div><label for="uuidResult">Generated UUIDs</label><textarea id="uuidResult" readonly aria-live="polite"></textarea><div class="result-box" id="uuidMessage"></div>`;
+    const output = $("#uuidResult");
+    const secureUuid = () => {
+      if (typeof window.crypto?.randomUUID === "function") return window.crypto.randomUUID();
+      if (typeof window.crypto?.getRandomValues !== "function") throw new Error("Secure random generation is unavailable in this browser.");
+      const bytes = window.crypto.getRandomValues(new Uint8Array(16));
+      bytes[6] = (bytes[6] & 0x0f) | 0x40;
+      bytes[8] = (bytes[8] & 0x3f) | 0x80;
+      const hex = [...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+      return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+    };
+    $("#generateUuids").addEventListener("click", () => {
+      const count = Number($("#uuidCount").value);
+      if (!Number.isInteger(count) || count < 1 || count > 100) return setNotice($("#uuidMessage"), "Choose a whole number between 1 and 100.");
+      try {
+        output.value = Array.from({ length: count }, secureUuid).join("\n");
+        setNotice($("#uuidMessage"), `${count} UUID${count === 1 ? "" : "s"} generated on this device.`, "success");
+      } catch (error) {
+        setNotice($("#uuidMessage"), error.message);
+      }
+    });
+    $("#copyUuids").addEventListener("click", () => copyText(output.value));
+    $("#clearUuids").addEventListener("click", () => { output.value = ""; $("#uuidMessage").textContent = ""; });
+    $("#generateUuids").click();
+  }
+
+  function renderPasswordGenerator() {
+    panel.innerHTML = `<h2 class="tool-title">Secure password generator</h2><p class="tool-help">Passwords are generated only in this browser using Web Crypto and are never sent to the server.</p><label for="passwordLength">Password length <span id="passwordLengthValue">20</span><input id="passwordLength" type="range" min="8" max="128" value="20"></label><div class="field-row"><label><input id="passwordLower" type="checkbox" checked> Lowercase letters</label><label><input id="passwordUpper" type="checkbox" checked> Uppercase letters</label></div><div class="field-row"><label><input id="passwordNumbers" type="checkbox" checked> Numbers</label><label><input id="passwordSymbols" type="checkbox" checked> Symbols</label></div><div class="tool-actions"><button class="button button-primary" id="generatePassword">Generate password</button><button class="button button-muted" id="copyPassword">Copy password</button></div><label for="passwordResult">Your password</label><input id="passwordResult" type="text" readonly autocomplete="off" spellcheck="false"><div class="result-box" id="passwordMessage"></div>`;
+    const categories = [
+      { selector: "#passwordLower", characters: "abcdefghijklmnopqrstuvwxyz" },
+      { selector: "#passwordUpper", characters: "ABCDEFGHIJKLMNOPQRSTUVWXYZ" },
+      { selector: "#passwordNumbers", characters: "0123456789" },
+      { selector: "#passwordSymbols", characters: "!@#$%^&*()-_=+[]{};:,.?/|~" }
+    ];
+    const randomIndex = (maximum) => {
+      if (typeof window.crypto?.getRandomValues !== "function") throw new Error("Secure random generation is unavailable in this browser.");
+      const limit = Math.floor(256 / maximum) * maximum;
+      const byte = new Uint8Array(1);
+      do { window.crypto.getRandomValues(byte); } while (byte[0] >= limit);
+      return byte[0] % maximum;
+    };
+    const generate = () => {
+      const output = $("#passwordResult");
+      const length = Number($("#passwordLength").value);
+      const selected = categories.filter((item) => $(item.selector).checked);
+      if (!selected.length) {
+        output.value = "";
+        return setNotice($("#passwordMessage"), "Select at least one character type.");
+      }
+      try {
+        const allCharacters = selected.map((item) => item.characters).join("");
+        const password = selected.map((item) => item.characters[randomIndex(item.characters.length)]);
+        while (password.length < length) password.push(allCharacters[randomIndex(allCharacters.length)]);
+        for (let index = password.length - 1; index > 0; index -= 1) {
+          const swapIndex = randomIndex(index + 1);
+          [password[index], password[swapIndex]] = [password[swapIndex], password[index]];
+        }
+        output.value = password.join("");
+        const entropy = Math.floor(length * Math.log2(allCharacters.length));
+        setNotice($("#passwordMessage"), `${length} characters · approximately ${entropy} bits of entropy. Generated locally; it is not saved.`, "success");
+      } catch (error) {
+        output.value = "";
+        setNotice($("#passwordMessage"), error.message);
+      }
+    };
+    $("#passwordLength").addEventListener("input", (event) => {
+      $("#passwordLengthValue").textContent = event.target.value;
+    });
+    $("#generatePassword").addEventListener("click", generate);
+    $("#copyPassword").addEventListener("click", () => copyText($("#passwordResult").value));
+    generate();
   }
 
   function renderPomodoro() {

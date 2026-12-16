@@ -2,40 +2,39 @@
 .env.*
 !.env.example
 
-# Virtual environments
+# Node.js dependencies and logs
+node_modules/
+.netlify/
+dist/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
 .venv/
 venv/
-env/
-ENV/
-
-# Python artifacts
 __pycache__/
 *.py[cod]
-.pytest_cache/
-.mypy_cache/
-.ruff_cache/
-.coverage
-htmlcov/
+migrations/
 
-# Local databases and private application state
+# Local data and uploaded/private files
 instance/
 *.db
 *.db-*
 *.sqlite
 *.sqlite3
 *.sqlite-*
-*.json
 *.private.json
 *.jsonl
-
-# Uploaded/private files and temporary output
 uploads/*
 !uploads/.gitkeep
+
+# Test/build output
+coverage/
 *.log
 *.tmp
+
+# Secrets and operating-system files
 *.pem
 *.key
-
-# Operating system files
 .DS_Store
 Thumbs.db

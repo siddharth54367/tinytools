@@ -22,7 +22,7 @@
       <div class="side-label">WORKSPACE</div>
       <nav class="side-nav" aria-label="Main navigation">
         <a class="side-link {% if request.url.path == '/' %}active{% endif %}" href="{{ url_for('home') }}"><span>⌂</span> Overview</a>
-        <a class="side-link {% if request.url.path == '/tools' and not request.query_params.get('category') %}active{% endif %}" href="{{ url_for('tools_page') }}"><span>▦</span> All tools <kbd>18</kbd></a>
+        <a class="side-link {% if request.url.path == '/tools' and not request.query_params.get('category') %}active{% endif %}" href="{{ url_for('tools_page') }}"><span>▦</span> All tools <kbd>21</kbd></a>
         <a class="side-link {% if request.query_params.get('category') == 'Text Tools' %}active{% endif %}" href="{{ url_for('tools_page') }}?category=Text%20Tools"><span>✎</span> Text tools</a>
         <a class="side-link {% if request.query_params.get('category') == 'Image Tools' %}active{% endif %}" href="{{ url_for('tools_page') }}?category=Image%20Tools"><span>▧</span> Image tools</a>
         <a class="side-link {% if request.query_params.get('category') == 'Developer Tools' %}active{% endif %}" href="{{ url_for('tools_page') }}?category=Developer%20Tools"><span>{ }</span> Developer tools</a>

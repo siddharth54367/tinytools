@@ -1,0 +1,35 @@
+{
+  "name": "tinytools-pro",
+  "version": "2.0.0",
+  "private": true,
+  "description": "Small Tools. Big Solutions.",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js",
+    "dev": "node --watch server.js",
+    "build:netlify": "node scripts/netlify-build.js",
+    "test": "node --test",
+    "check": "node --check server.js && node --check app.js && node --check config.js && node --check store.js && node --check validation.js && node --check netlify/functions/server.mjs && node --check scripts/netlify-build.js && node --check static/js/app.js && node --check static/js/tools.js"
+  },
+  "engines": {
+    "node": ">=22.12"
+  },
+  "dependencies": {
+    "@netlify/blobs": "11.1.13",
+    "cookie-session": "2.1.1",
+    "dotenv": "16.6.1",
+    "express": "5.1.0",
+    "helmet": "8.1.0",
+    "multer": "2.5.0",
+    "nunjucks": "3.2.4",
+    "serverless-http": "4.0.0",
+    "sharp": "0.35.6",
+    "zod": "4.6.7"
+  },
+  "allowScripts": {
+    "sharp@0.35.6": true
+  },
+  "devDependencies": {
+    "jsdom": "26.1.0"
+  }
+}

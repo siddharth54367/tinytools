@@ -1,26 +1,20 @@
-FROM python:3.13-slim
+FROM node:22-bookworm-slim
 
-ENV HOME=/home/user \
-    PATH=/home/user/.local/bin:${PATH} \
-    PYTHONDONTWRITEBYTECODE=1 \
-    PYTHONUNBUFFERED=1 \
-    PIP_DISABLE_PIP_VERSION_CHECK=1 \
+ENV NODE_ENV=production \
     APP_ENV=production \
     PORT=8000 \
-    JSON_DATA_PATH=/tmp/tinytools.json \
+    JSON_DATA_PATH=/data/tinytools.json \
     ALLOWED_HOSTS=localhost,127.0.0.1
 
-RUN useradd --create-home --uid 1000 --shell /usr/sbin/nologin user \
-    && mkdir -p /data \
-    && chown user:user /data
-WORKDIR /home/user/app
-USER user
+WORKDIR /app
 
-COPY --chown=user requirements.txt ./requirements.txt
-RUN python -m pip install --user --no-cache-dir -r requirements.txt
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev && npm cache clean --force
 
-COPY --chown=user . .
+COPY --chown=node:node . .
+RUN mkdir -p /data && chown node:node /data
 
+USER node
 EXPOSE 8000
 
-CMD ["sh", "-c", "exec uvicorn asgi:app --host 0.0.0.0 --port \"${PORT:-8000}\" --workers 1 --proxy-headers --no-server-header"]
+CMD ["node", "server.js"]
