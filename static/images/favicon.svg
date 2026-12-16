@@ -1,0 +1,18 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64" fill="none">
+  <defs>
+    <linearGradient id="tile" x1="8" y1="5" x2="57" y2="60" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#9B86FF"/>
+      <stop offset="1" stop-color="#6247E8"/>
+    </linearGradient>
+    <linearGradient id="spark" x1="30" y1="16" x2="49" y2="44" gradientUnits="userSpaceOnUse">
+      <stop stop-color="#E9E4FF"/>
+      <stop offset="1" stop-color="#72F0E7"/>
+    </linearGradient>
+  </defs>
+  <rect x="2" y="2" width="60" height="60" rx="19" fill="#14111F"/>
+  <rect x="3" y="3" width="58" height="58" rx="18" fill="url(#tile)"/>
+  <path d="M17 20.5c0-2.485 2.015-4.5 4.5-4.5h8c2.485 0 4.5 2.015 4.5 4.5v8c0 2.485-2.015 4.5-4.5 4.5h-8a4.5 4.5 0 0 1-4.5-4.5v-8Z" fill="#F8F7FF" fill-opacity=".98"/>
+  <path d="M30 35.5c0-2.485 2.015-4.5 4.5-4.5h8c2.485 0 4.5 2.015 4.5 4.5v8c0 2.485-2.015 4.5-4.5 4.5h-8a4.5 4.5 0 0 1-4.5-4.5v-8Z" fill="#D9D3FF"/>
+  <path d="m43 12 2.15 5.85L51 20l-5.85 2.15L43 28l-2.15-5.85L35 20l5.85-2.15L43 12Z" fill="url(#spark)"/>
+  <circle cx="19" cy="45" r="3" fill="#73EEE5"/>
+</svg>

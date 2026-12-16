@@ -1,0 +1,38 @@
+.env
+.env.*
+!.env.example
+
+# Virtual environments
+.venv/
+venv/
+env/
+ENV/
+
+# Python artifacts
+__pycache__/
+*.py[cod]
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.coverage
+htmlcov/
+
+# Local databases and private application state
+instance/
+*.db
+*.db-*
+*.sqlite
+*.sqlite3
+*.sqlite-*
+
+# Uploaded/private files and temporary output
+uploads/*
+!uploads/.gitkeep
+*.log
+*.tmp
+*.pem
+*.key
+
+# Operating system files
+.DS_Store
+Thumbs.db

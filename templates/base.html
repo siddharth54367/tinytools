@@ -1,0 +1,54 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#0b0d12">
+  <meta name="description" content="TINYTOOLS PRO — small tools, big solutions. A polished collection of free tools for everyday work.">
+  <title>{% block title %}TINYTOOLS PRO — Small Tools. Big Solutions.{% endblock %}</title>
+  <link rel="icon" type="image/svg+xml" href="{{ url_for('static', filename='images/favicon.svg') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/style.css') }}">
+  <link rel="stylesheet" href="{{ url_for('static', filename='css/polish.css') }}">
+  <script defer src="{{ url_for('static', filename='js/app.js') }}"></script>
+  {% block head %}{% endblock %}
+</head>
+<body>
+  <div class="app-shell">
+    <aside class="sidebar" id="sidebar">
+      <a class="brand" href="{{ url_for('home') }}" aria-label="TinyTools Pro home">
+        <span class="brand-mark"><img src="{{ url_for('static', filename='images/tinytools-mark.svg') }}" alt=""></span>
+        <span class="brand-copy"><strong>TINYTOOLS <em>PRO</em></strong><small>Small Tools. Big Solutions.</small></span>
+      </a>
+      <div class="side-label">WORKSPACE</div>
+      <nav class="side-nav" aria-label="Main navigation">
+        <a class="side-link {% if request.url.path == '/' %}active{% endif %}" href="{{ url_for('home') }}"><span>⌂</span> Overview</a>
+        <a class="side-link {% if request.url.path == '/tools' and not request.query_params.get('category') %}active{% endif %}" href="{{ url_for('tools_page') }}"><span>▦</span> All tools <kbd>18</kbd></a>
+        <a class="side-link {% if request.query_params.get('category') == 'Text Tools' %}active{% endif %}" href="{{ url_for('tools_page') }}?category=Text%20Tools"><span>✎</span> Text tools</a>
+        <a class="side-link {% if request.query_params.get('category') == 'Image Tools' %}active{% endif %}" href="{{ url_for('tools_page') }}?category=Image%20Tools"><span>▧</span> Image tools</a>
+        <a class="side-link {% if request.query_params.get('category') == 'Developer Tools' %}active{% endif %}" href="{{ url_for('tools_page') }}?category=Developer%20Tools"><span>{ }</span> Developer tools</a>
+        <a class="side-link {% if request.query_params.get('category') == 'Productivity Tools' %}active{% endif %}" href="{{ url_for('tools_page') }}?category=Productivity%20Tools"><span>◷</span> Productivity</a>
+        <a class="side-link {% if request.query_params.get('category') == 'Math Tools' %}active{% endif %}" href="{{ url_for('tools_page') }}?category=Math%20Tools"><span>＋</span> Math tools</a>
+        <a class="side-link {% if request.query_params.get('category') == 'Design Tools' %}active{% endif %}" href="{{ url_for('tools_page') }}?category=Design%20Tools"><span>◉</span> Design tools</a>
+      </nav>
+      <div class="sidebar-bottom">
+        <div class="sidebar-note"><span class="note-glow"></span><strong>Made for your flow</strong><p>Useful little utilities, right when you need them.</p></div>
+        <a class="side-link" href="{{ url_for('about') }}"><span>ⓘ</span> About TinyTools</a>
+      </div>
+    </aside>
+    <div class="main-column">
+      <header class="topbar">
+        <button class="mobile-menu" id="menuToggle" aria-label="Open navigation">☰</button>
+        <div class="breadcrumb"><span>Workspace</span><b>/</b> {% block breadcrumb %}Overview{% endblock %}</div>
+        <div class="top-actions">
+          <label class="top-search"><span>⌕</span><input id="globalSearch" type="search" placeholder="Search any tool..." autocomplete="off" aria-label="Search tools"><kbd>⌘ K</kbd><div class="search-results" id="searchResults"></div></label>
+          <a class="avatar" href="{{ url_for('contact') }}" aria-label="Send feedback">✦</a>
+        </div>
+      </header>
+      <main class="main-content">{% block content %}{% endblock %}</main>
+      <footer class="footer"><span>© <span id="year"></span> TINYTOOLS PRO</span><span class="footer-tagline">Small tools. Big solutions.</span><div><a href="{{ url_for('about') }}">About</a><a href="{{ url_for('contact') }}">Contact</a><a href="{{ url_for('about') }}#privacy">Privacy</a></div></footer>
+    </div>
+  </div>
+  <div class="toast-region" id="toastRegion" aria-live="polite"></div>
+  {% block scripts %}{% endblock %}
+</body>
+</html>

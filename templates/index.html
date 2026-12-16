@@ -1,0 +1,26 @@
+{% extends "base.html" %}
+{% block title %}TINYTOOLS PRO — Your everyday tools, all together{% endblock %}
+{% block breadcrumb %}Overview{% endblock %}
+{% block content %}
+<section class="hero-panel">
+  <div class="hero-copy"><div class="eyebrow"><span class="eyebrow-dot"></span> YOUR PERSONAL TOOLKIT</div>
+    <h1>Everything you need.<br><span>One place.</span></h1>
+    <p>A thoughtfully curated set of little tools that make everyday work feel effortless. Free, fast, and ready when you are.</p>
+    <a class="button button-primary" href="{{ url_for('tools_page') }}">Explore all tools <span>↗</span></a>
+  </div>
+  <div class="hero-art" aria-hidden="true"><div class="orbit orbit-one"></div><div class="orbit orbit-two"></div><div class="hero-spark spark-one">✦</div><div class="hero-spark spark-two">✧</div><div class="hero-core"><img src="{{ url_for('static', filename='images/tinytools-mark.svg') }}" alt=""></div><div class="float-card float-card-one">✎ <small>Text</small></div><div class="float-card float-card-two">{ } <small>Code</small></div><div class="float-card float-card-three">◉ <small>Design</small></div></div>
+</section>
+<section class="section-block">
+  <div class="section-heading"><div><div class="eyebrow">HANDPICKED FOR YOUR WORKFLOW</div><h2>Featured tools</h2></div><a class="text-link" href="{{ url_for('tools_page') }}">Browse all tools <span>→</span></a></div>
+  <div class="tool-grid" id="popularTools"><div class="loading-card">Loading your toolkit<span class="loader"></span></div></div>
+</section>
+<section class="section-block">
+  <div class="section-heading"><div><div class="eyebrow">PICK UP WHERE YOU LEFT OFF</div><h2>Recently used</h2></div></div>
+  <div class="tool-grid compact-grid" id="recentTools"><div class="empty-state">Your recent tools will show up here.</div></div>
+</section>
+<section class="section-block">
+  <div class="section-heading"><div><div class="eyebrow">FIND YOUR FLOW</div><h2>Explore by category</h2></div></div>
+  <div class="category-grid" id="categoryGrid"><div class="loading-card">Loading categories<span class="loader"></span></div></div>
+</section>
+<section class="feature-banner"><div><div class="eyebrow">A LITTLE BIT OF EVERYTHING</div><h2>One calm workspace.<br><span>18 useful tools.</span></h2><p>From quick text fixes to image optimization, it's all here and always free.</p></div><a class="button button-light" href="{{ url_for('tools_page') }}">Discover the collection <span>↗</span></a></section>
+{% endblock %}

@@ -1,0 +1,10 @@
+{% extends "base.html" %}
+{% block title %}All Tools — TINYTOOLS PRO{% endblock %}
+{% block breadcrumb %}All tools{% endblock %}
+{% block content %}
+<section class="page-heading"><div class="eyebrow">THE COMPLETE TOOLKIT</div><h1>Find your next <span>shortcut.</span></h1><p>Practical tools for the little things that add up.</p></section>
+<div class="filter-row"><div class="filter-chips" id="categoryFilters"><button class="filter-chip active" data-category="">All tools</button></div><div class="results-count" id="toolCount"></div></div>
+<div class="tool-grid tool-directory" id="toolDirectory"><div class="loading-card">Gathering your tools<span class="loader"></span></div></div>
+<div class="empty-state hidden" id="noTools">No tools match that search. Try another name or category.</div>
+{% endblock %}
+{% block scripts %}<script defer src="{{ url_for('static', filename='js/tools.js') }}"></script>{% endblock %}

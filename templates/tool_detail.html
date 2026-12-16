@@ -1,0 +1,14 @@
+{% extends "base.html" %}
+{% block title %}{{ tool["name"] }} — TINYTOOLS PRO{% endblock %}
+{% block breadcrumb %}<a href="{{ url_for('tools_page') }}">All tools</a> <b>/</b> {{ tool["name"] }}{% endblock %}
+{% block head %}<script defer src="{{ url_for('static', filename='js/tools.js') }}"></script>{% endblock %}
+{% block content %}
+<section class="tool-intro" data-tool-name="{{ tool['name'] }}" data-tool-id="{{ tool['id'] }}">
+  <a class="back-link" href="{{ url_for('tools_page') }}">← All tools</a>
+  <div class="tool-intro-row"><div class="tool-icon large-icon">{{ tool["icon"] }}</div><div><div class="eyebrow">{{ tool["category"]|upper }}</div><h1>{{ tool["name"] }}</h1><p>{{ tool["description"] }}</p></div><button class="favorite-button" id="favoriteToggle" aria-label="Add to favorites">☆ <span>Save</span></button></div>
+</section>
+<section class="tool-workspace" id="toolWorkspace" data-tool="{{ tool['route'].split('/')[-1] }}">
+  <div class="tool-panel" id="toolPanel"></div>
+  <aside class="tool-aside"><div class="aside-card"><div class="aside-icon">✦</div><h3>Simple by design</h3><p>Your work stays yours. We don't store the content you enter into this tool.</p></div><div class="aside-card related-card"><div class="eyebrow">KEEP EXPLORING</div><h3>More in {{ tool["category"] }}</h3><div id="relatedTools"></div></div></aside>
+</section>
+{% endblock %}

@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}Contact & Feedback — TINYTOOLS PRO{% endblock %}
+{% block breadcrumb %}Contact{% endblock %}
+{% block content %}
+<section class="page-heading"><div class="eyebrow">WE'RE LISTENING</div><h1>Make the toolkit <span>better.</span></h1><p>Share a thought, report a rough edge, or tell us what tool you'd love to see next.</p></section>
+<form class="feedback-form" id="feedbackForm"><label for="feedbackMessage">Your message</label><textarea id="feedbackMessage" name="message" rows="6" maxlength="2000" required placeholder="What’s on your mind?"></textarea><div class="feedback-form-bottom"><label class="rating-label" for="feedbackRating">Rating <select id="feedbackRating"><option value="5">★★★★★ — Great</option><option value="4">★★★★☆ — Good</option><option value="3">★★★☆☆ — It's okay</option><option value="2">★★☆☆☆ — Could improve</option><option value="1">★☆☆☆☆ — Needs work</option></select></label><button class="button button-primary" type="submit">Send feedback <span>→</span></button></div><p class="form-note">Please don't include sensitive or personal information.</p></form>
+{% endblock %}

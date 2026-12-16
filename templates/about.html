@@ -1,0 +1,7 @@
+{% extends "base.html" %}
+{% block title %}About — TINYTOOLS PRO{% endblock %}
+{% block breadcrumb %}About{% endblock %}
+{% block content %}
+<section class="page-heading"><div class="eyebrow">SMALL TOOLS. BIG SOLUTIONS.</div><h1>Less busywork.<br><span>More good work.</span></h1><p>TINYTOOLS PRO is a collection of focused, free utilities made to help you get through everyday tasks with less friction.</p></section>
+<section class="info-panel"><div class="info-icon">✦</div><h2>Useful, private, and uncomplicated.</h2><p>Choose a tool, get the job done, and get on with your day. Our tools run locally in your browser whenever possible. Image processing happens on our server for the moment it takes to create your download; uploaded files are never saved to disk.</p><p id="privacy"><strong>Privacy:</strong> We don't ask you to create an account. Task planner items stay in your browser. We store anonymous tool usage counts and feedback submitted voluntarily to improve the collection. We don't sell personal information or use paid APIs.</p><a class="button button-primary" href="{{ url_for('tools_page') }}">Explore the tools <span>→</span></a></section>
+{% endblock %}
