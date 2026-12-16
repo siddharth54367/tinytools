@@ -1,5 +1,6 @@
 fastapi==0.115.12
 uvicorn==0.34.0
+itsdangerous==2.2.0
 SQLAlchemy==2.0.48
 alembic==1.15.1
 pydantic==2.12.5
