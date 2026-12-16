@@ -17,11 +17,15 @@ instance/
 uploads/
 .env
 .env.*
+*.json
+*.jsonl
 *.db
 *.db-*
 *.sqlite
 *.sqlite3
 *.sqlite-*
+*.pem
+*.key
 *.log
 *.tmp
 .DS_Store

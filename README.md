@@ -1,19 +1,10 @@
----
-title: TinyTools Pro
-emoji: 🧰
-colorFrom: purple
-colorTo: blue
-sdk: docker
-app_port: 7860
----
-
 # TINYTOOLS PRO
 
 **Small Tools. Big Solutions.** TinyTools Pro is a free, responsive collection of 18 focused tools built with FastAPI, a local JSON file store, vanilla JavaScript, and Pillow. Uvicorn serves the production ASGI application. No database server, accounts, paid APIs, or external services are required.
 
 ## Requirements
 
-- Python 3.10 or newer (3.14 supported)
+- Python 3.12 or newer
 - pip
 - macOS or Linux (Windows can run the app with an appropriate shell)
 
@@ -70,62 +61,36 @@ JSON_DATA_PATH=/var/data/tinytools.json
 
 The JSON file is created with private file permissions and is not served from the public static directory.
 
-## Hugging Face Spaces (Docker)
+## Generic Docker deployment
 
-This repository is configured as a Docker Space. `Dockerfile` starts the existing `asgi:app` FastAPI application with one Uvicorn worker on `0.0.0.0:7860`; it installs the pinned dependencies from `requirements.txt` and includes the existing `templates/` and `static/` directories. The Space metadata at the top of this README declares the Docker SDK and port.
+The Dockerfile packages the real FastAPI app, pinned requirements, templates, and static assets. It runs `asgi:app` with one Uvicorn worker and listens on `0.0.0.0`, using the host-provided `PORT` (default `8000`). It is a standard Docker image and is not tied to a specific provider. Hosts that support Procfiles can instead use the existing `Procfile`; other Python hosts can run the Uvicorn command directly.
 
-### Create and deploy with the Hugging Face CLI and Git
-
-Run these commands from the project directory. Replace `YOUR_HF_USERNAME` with your Hugging Face username. The first command opens Hugging Face authentication; do not put an access token in a shell command or commit it.
+Build and run locally. Keep production values in the ignored `.env` file, not in the Docker image or Git:
 
 ```bash
-hf auth login --add-to-git-credential
-hf repos create YOUR_HF_USERNAME/tinytools-pro --type space --sdk docker
+cp .env.example .env
+# Set APP_ENV=production, SECRET_KEY, JSON_DATA_PATH=/data/tinytools.json,
+# and ALLOWED_HOSTS=localhost,127.0.0.1 in .env before starting.
+python3 -c 'import secrets; print(secrets.token_urlsafe(48))'
+docker build -t tinytools-pro .
+docker run --rm --env-file .env -p 8000:8000 \
+  -v tinytools-data:/data \
+  tinytools-pro
 ```
 
-In the Hugging Face Space **Settings → Variables and secrets**, configure:
+Paste the generated value into the ignored `.env` file; never bake it into the image or commit it. In a hosting provider, configure `SECRET_KEY` as a secret and set `ALLOWED_HOSTS` to the exact public hostname(s) the provider uses. Use that host's persistent disk mounted at `/data` and `JSON_DATA_PATH=/data/tinytools.json` if you need stored feedback, favorites, usage records, or admin edits to survive restarts. The image defaults to `/tmp/tinytools.json`, which is convenient for smoke tests but ephemeral.
 
-| Name | Type | Value |
-|---|---|---|
-| `APP_ENV` | Variable | `production` |
-| `JSON_DATA_PATH` | Variable | `/tmp/tinytools.json` for temporary storage, or `/data/tinytools.json` after attaching a read-write Storage Bucket mounted at `/data`. |
-| `ALLOWED_HOSTS` | Variable | `*.hf.space` (add your custom hostname if you use one). |
-| `SECRET_KEY` | Secret | A unique generated value with at least 32 characters. |
-| `ADMIN_SECRET` | Secret, optional | A different generated value with at least 32 characters to enable `/admin`; leave unset to disable admin access. |
-
-Generate secret values locally with `python3 -c 'import secrets; print(secrets.token_urlsafe(48))'`, then enter them directly in the Space's Secrets settings. Do not commit the values or add a `.env` file. The Docker image defaults to `JSON_DATA_PATH=/tmp/tinytools.json` and `ALLOWED_HOSTS=*.hf.space,localhost,127.0.0.1`; set `SECRET_KEY` before starting the Space because production startup correctly refuses to run without it.
-
-The same configuration can be applied with the CLI. This generates the session secret in the current shell, sends it as a Space secret without placing its value in shell history, and then removes it from the shell:
+For a non-container Python service, install `requirements.txt`, set the same environment variables, and launch the ASGI app with:
 
 ```bash
-export SECRET_KEY="$(python3 -c 'import secrets; print(secrets.token_urlsafe(48))')"
-hf spaces secrets add YOUR_HF_USERNAME/tinytools-pro --secrets SECRET_KEY
-unset SECRET_KEY
-hf spaces variables add YOUR_HF_USERNAME/tinytools-pro \
-  --env APP_ENV=production \
-  --env JSON_DATA_PATH=/tmp/tinytools.json \
-  --env 'ALLOWED_HOSTS=*.hf.space'
+uvicorn asgi:app --host 0.0.0.0 --port "${PORT:-8000}" --workers 1 --proxy-headers --no-server-header
 ```
 
-If you attach a Storage Bucket, set the `JSON_DATA_PATH` variable to `/data/tinytools.json` instead. Set an optional `ADMIN_SECRET` separately through Space Secrets if you want to enable admin access.
+The app loads `.env` from the project root for local development; production environments should inject variables through the hosting provider's environment/secrets configuration. `SECRET_KEY` must be stable across restarts and at least 32 characters. `APP_ENV=production`, `JSON_DATA_PATH` (absolute `.json` path), and `ALLOWED_HOSTS` are required for production. `ADMIN_SECRET` is optional and should be a separate secret.
 
-Add the Space as a second Git remote (the existing GitHub `origin` remote is preserved), then push the current branch:
+This app currently stores runtime data in a JSON file (SQLite is used only for a read-only legacy import). Ephemeral/serverless instances may discard local files and do not share files between instances. Keep one worker and one instance with a persistent mounted disk for reliable JSON persistence. For horizontal scaling, use a shared database rather than a local JSON file.
 
-```bash
-git remote -v
-git remote add hf https://huggingface.co/spaces/YOUR_HF_USERNAME/tinytools-pro
-git push hf main
-```
-
-Only run `git remote add hf` once. If an `hf` remote already exists, inspect it with `git remote get-url hf` and update it only if it points to the wrong Space. After the push, monitor the Space's **Logs** tab for the Docker build and application startup status.
-
-The Space can also be created as private by adding `--private` to `hf repos create`; choose visibility intentionally. Docker Spaces on Hugging Face may require an eligible plan to run even on basic CPU hardware; check the current Spaces plan requirements before creating it. No hardware upgrade or purchase is required by these project files.
-
-### Hugging Face storage limitation
-
-By default, the Space filesystem is ephemeral: JSON records can be lost whenever the Space stops or restarts. The app does not use SQLite as its runtime database; it uses the configured JSON file. SQLite is imported read-only only if a neighboring legacy `.db` file exists, and the local `instance/` folder and database files are intentionally excluded from the Docker build and Git. Local records are therefore not automatically uploaded or migrated.
-
-For records that must survive restarts, attach a Hugging Face Storage Bucket as a read-write volume (for example, mounted at `/data`) and set `JSON_DATA_PATH=/data/tinytools.json`. Verify the store works with the attached volume before relying on it; the JSON store uses atomic file replacement and a single-process lock, and is not designed for multiple application workers or concurrent instances. For multi-instance writes, use an appropriate shared database instead of changing this app's storage implicitly.
+Vercel remains supported via the existing `vercel.json` and `pyproject.toml` configuration, but its serverless filesystem is ephemeral; use this deployment only when loss of JSON-backed state is acceptable.
 
 ### Production environment variables
 
@@ -202,6 +167,8 @@ tinytools-pro/
 ├── data_store.py          # Atomic single-process JSON persistence and legacy SQLite import
 ├── schemas.py             # Pydantic request validation models
 ├── Procfile               # Production Uvicorn command
+├── Dockerfile             # Portable production container
+├── .dockerignore          # Excludes local/private build context files
 ├── requirements.txt       # Pinned dependencies
 ├── templates/             # Jinja HTML pages
 ├── static/                # CSS, JavaScript, icons
