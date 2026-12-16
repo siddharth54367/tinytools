@@ -28,13 +28,13 @@ Generate a signing secret:
 
 Put the generated value in the `SECRET_KEY` field in `.env`. To enable the admin dashboard, generate a different value and set `ADMIN_SECRET`. Leave that variable blank to keep admin pages disabled. `.env` is ignored by Git.
 
-Set `APP_ENV=development` in `.env`. On first startup, development mode applies the Alembic migration and initializes/seeds the SQLite database. Start the ASGI server:
+Set `APP_ENV=development` in `.env`. On first startup, development mode applies the Alembic migration and initializes/seeds the SQLite database. Start using the virtual environment interpreter (plain `python app.py` may select a system Python that does not have the project dependencies installed):
 
 ```bash
-.venv/bin/uvicorn main:app --reload --host 127.0.0.1 --port 8000
+.venv/bin/python app.py
 ```
 
-Browse to <http://127.0.0.1:8000>. The API reference is at <http://127.0.0.1:8000/docs>, and readiness is at <http://127.0.0.1:8000/healthz>. Uploaded images are validated and processed in memory; they are not saved to disk.
+The equivalent direct ASGI command is `.venv/bin/uvicorn main:app --reload --host 127.0.0.1 --port 8000`. Browse to <http://127.0.0.1:8000>. The API reference is at <http://127.0.0.1:8000/docs>, and readiness is at <http://127.0.0.1:8000/healthz>. Uploaded images are validated and processed in memory; they are not saved to disk.
 
 ## Production deployment
 
