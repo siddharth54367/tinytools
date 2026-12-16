@@ -27,6 +27,7 @@ instance/
 *.json
 *.private.json
 *.jsonl
+!vercel.json
 
 # Uploaded/private files and temporary output
 uploads/*

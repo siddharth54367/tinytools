@@ -1,0 +1,17 @@
+.env
+.env.*
+!.env.example
+.venv/
+venv/
+__pycache__/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+tests/
+instance/
+uploads/*
+!uploads/.gitkeep
+*.db
+*.db-*
+*.sqlite
+*.sqlite-*
